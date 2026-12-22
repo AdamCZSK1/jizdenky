@@ -44,8 +44,8 @@
       font-weight: 700; font-size: 0.8rem; padding: 2px 8px; border-radius: 6px; margin-right: 8px;
     }
     .spoj-route { font-size: 1.05rem; font-weight: 700; margin: 4px 0; }
-    .spoj-meta { font-size: 0.88rem; color: var(--muted); }
-    .spoj-price { font-size: 1.2rem; font-weight: 800; color: var(--primary); text-align: right; }
+    .spoj-meta { font-size: 0.86rem; color: var(--muted); }
+    .spoj-price { font-size: 1.15rem; font-weight: 800; color: var(--primary); text-align: right; }
     .btn {
       background: var(--primary); color: white; border: none; padding: 10px 18px;
       border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 0.95rem;
@@ -61,6 +61,8 @@
     input, select {
       width: 100%; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 1rem;
     }
+    .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    @media (max-width: 520px) { .two-col { grid-template-columns: 1fr; } }
     .payment-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-top: 8px; }
     .pay-option {
       border: 2px solid var(--border); border-radius: 10px; padding: 12px; text-align: center;
@@ -103,18 +105,29 @@
     <div id="spoje-container" class="empty-state">Načítám spoje...</div>
   </div>
 
-  <!-- KROK 2: Údaje a volba platby -->
+  <!-- KROK 2: Výběr úseku, údaje a platba -->
   <div id="step-checkout" class="card hidden">
     <button class="btn btn-outline" id="btn-back" style="margin-bottom: 14px;">← Zpět na spoje</button>
     <h2>Dokončení objednávky</h2>
     <div id="selected-spoj-summary" style="background:#f8fafc; padding:12px; border-radius:8px; margin-bottom:16px; border:1px solid var(--border);"></div>
+
+    <div class="two-col">
+      <div class="form-group">
+        <label for="seg-from">Nástupní stanice (Odkud)</label>
+        <select id="seg-from"></select>
+      </div>
+      <div class="form-group">
+        <label for="seg-to">Výstupní stanice (Kam)</label>
+        <select id="seg-to"></select>
+      </div>
+    </div>
 
     <div class="form-group">
       <label for="jmeno">Jméno a příjmení cestujícího</label>
       <input type="text" id="jmeno" placeholder="např. Jan Novák" required>
     </div>
 
-    <div style="display:grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+    <div class="two-col">
       <div class="form-group">
         <label for="tarif">Tarif</label>
         <select id="tarif">
@@ -157,7 +170,7 @@
       <div class="ticket-body">
         <div class="ticket-row"><span>Číslo jízdenky</span><span id="t-cislo" style="font-family:monospace;"></span></div>
         <div class="ticket-row"><span>Spoj</span><span id="t-spoj"></span></div>
-        <div class="ticket-row"><span>Trasa</span><span id="t-trasa"></span></div>
+        <div class="ticket-row"><span>Úsek</span><span id="t-trasa"></span></div>
         <div class="ticket-row"><span>Odjezd – Příjezd</span><span id="t-cas"></span></div>
         <div class="ticket-row"><span>Cestující</span><span id="t-jmeno"></span></div>
         <div class="ticket-row"><span>Tarif / Osob</span><span id="t-tarif"></span></div>
@@ -185,10 +198,21 @@
   const stepCheckout = document.getElementById("step-checkout");
   const stepTicket = document.getElementById("step-ticket");
   const spojeContainer = document.getElementById("spoje-container");
+  const segFrom = document.getElementById("seg-from");
+  const segTo = document.getElementById("seg-to");
 
   let selectedSpoj = null;
+  let currentStops = [];
   let selectedPay = "Platební karta";
   let currentTicketId = "";
+
+  function getStops(s) {
+    if (Array.isArray(s.zastavky) && s.zastavky.length >= 2) return s.zastavky;
+    return [
+      { stanice: s.odkud, cas: s.odjezd, cena: 0 },
+      { stanice: s.kam, cas: s.prijezd, cena: Number(s.cena) || 0 }
+    ];
+  }
 
   onValue(ref(db, "spoje"), (snapshot) => {
     const data = snapshot.val();
@@ -198,17 +222,22 @@
     }
     spojeContainer.innerHTML = "";
     Object.entries(data).forEach(([id, s]) => {
+      const stops = getStops(s);
+      const midStops = stops.slice(1, -1).map(z => z.stanice).join(", ");
       const div = document.createElement("div");
       div.className = "spoj-item";
       div.innerHTML = `
         <div>
           <div><span class="spoj-badge">${s.cislo}</span><span style="font-size:0.85rem;color:#64748b;">${s.dopravce || ""}</span></div>
           <div class="spoj-route">${s.odkud} → ${s.kam}</div>
-          <div class="spoj-meta">Odjezd: <strong>${s.odjezd}</strong> | Příjezd: <strong>${s.prijezd}</strong> ${s.poznamka ? "• " + s.poznamka : ""}</div>
+          <div class="spoj-meta">
+            Odjezd: <strong>${s.odjezd}</strong> | Příjezd: <strong>${s.prijezd}</strong> ${s.poznamka ? "• " + s.poznamka : ""}
+            ${midStops ? `<br>Přes: ${midStops}` : ""}
+          </div>
         </div>
         <div style="text-align:right;">
-          <div class="spoj-price">${s.cena} Kč</div>
-          <button class="btn" style="margin-top:6px;">Vybrat</button>
+          <div class="spoj-price">celá trasa ${s.cena} Kč</div>
+          <button class="btn" style="margin-top:6px;">Vybrat úsek</button>
         </div>
       `;
       div.querySelector("button").addEventListener("click", () => openCheckout(id, s));
@@ -218,24 +247,64 @@
 
   function openCheckout(id, spoj) {
     selectedSpoj = { id, ...spoj };
+    currentStops = getStops(spoj);
+
     document.getElementById("selected-spoj-summary").innerHTML = `
-      <strong>${spoj.cislo}: ${spoj.odkud} → ${spoj.kam}</strong><br>
-      <span style="font-size:0.9rem;color:#64748b;">Odjezd ${spoj.odjezd}, příjezd ${spoj.prijezd} • Základní jízdné ${spoj.cena} Kč</span>
+      <strong>${spoj.cislo}: ${spoj.odkud} → ${spoj.kam}</strong>
+      ${spoj.dopravce ? `<span style="color:#64748b;"> (${spoj.dopravce})</span>` : ""}
     `;
-    updateTotal();
+
+    // Naplnění nástupních stanic (všechny kromě poslední)
+    segFrom.innerHTML = "";
+    for (let i = 0; i < currentStops.length - 1; i++) {
+      const opt = document.createElement("option");
+      opt.value = i;
+      opt.textContent = `${currentStops[i].stanice} (${currentStops[i].cas})`;
+      segFrom.appendChild(opt);
+    }
+    populateToStops();
+
     stepList.classList.add("hidden");
     stepCheckout.classList.remove("hidden");
   }
 
+  function populateToStops() {
+    const fromIdx = parseInt(segFrom.value, 10);
+    const prevTo = parseInt(segTo.value, 10);
+    segTo.innerHTML = "";
+    for (let i = fromIdx + 1; i < currentStops.length; i++) {
+      const opt = document.createElement("option");
+      opt.value = i;
+      opt.textContent = `${currentStops[i].stanice} (${currentStops[i].cas})`;
+      segTo.appendChild(opt);
+    }
+    if (prevTo > fromIdx && prevTo < currentStops.length) {
+      segTo.value = prevTo;
+    } else {
+      segTo.value = currentStops.length - 1;
+    }
+    updateTotal();
+  }
+
+  function getSegmentPrice() {
+    const fromStop = currentStops[parseInt(segFrom.value, 10)];
+    const toStop = currentStops[parseInt(segTo.value, 10)];
+    if (!fromStop || !toStop) return 0;
+    return Math.max(0, Number(toStop.cena) - Number(fromStop.cena));
+  }
+
   function updateTotal() {
     if (!selectedSpoj) return 0;
+    const basePrice = getSegmentPrice();
     const koef = parseFloat(document.getElementById("tarif").value);
     const pocet = Math.max(1, parseInt(document.getElementById("pocet").value) || 1);
-    const celkem = Math.round(selectedSpoj.cena * koef * pocet);
+    const celkem = Math.round(basePrice * koef * pocet);
     document.getElementById("total-price").textContent = `${celkem} Kč`;
     return celkem;
   }
 
+  segFrom.addEventListener("change", populateToStops);
+  segTo.addEventListener("change", updateTotal);
   document.getElementById("tarif").addEventListener("change", updateTotal);
   document.getElementById("pocet").addEventListener("input", updateTotal);
 
@@ -267,6 +336,8 @@
     btn.disabled = true;
     btn.textContent = "Vydávám jízdenku...";
 
+    const fromStop = currentStops[parseInt(segFrom.value, 10)];
+    const toStop = currentStops[parseInt(segTo.value, 10)];
     const tarifSelect = document.getElementById("tarif");
     const tarifLabel = tarifSelect.options[tarifSelect.selectedIndex].dataset.label;
     const pocet = Math.max(1, parseInt(document.getElementById("pocet").value) || 1);
@@ -278,10 +349,10 @@
       id: ticketId,
       spojId: selectedSpoj.id,
       cisloSpoje: selectedSpoj.cislo,
-      odkud: selectedSpoj.odkud,
-      kam: selectedSpoj.kam,
-      odjezd: selectedSpoj.odjezd,
-      prijezd: selectedSpoj.prijezd,
+      odkud: fromStop.stanice,
+      kam: toStop.stanice,
+      odjezd: fromStop.cas,
+      prijezd: toStop.cas,
       jmeno,
       tarif: tarifLabel,
       pocetOsob: pocet,
