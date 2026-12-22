@@ -51,8 +51,8 @@
   <!-- Přihlášení průvodčího -->
   <div id="login-box" class="card" style="margin-top: 30px;">
     <h2 style="margin-bottom:14px;">Přihlášení průvodčího</h2>
-    <label>E-mail <input type="email" id="email" placeholder="pruvodci@hra.cz"></label>
-    <label>Heslo <input type="password" id="password"></label>
+    <label>Uživatelské jméno <input type="text" id="username" placeholder="pruvodci1" autocomplete="username"></label>
+    <label>Heslo <input type="password" id="password" autocomplete="current-password"></label>
     <button class="btn" id="btn-login" style="width:100%; margin-top:6px;">Přihlásit se</button>
     <p id="login-error" style="color:#f87171; font-size:0.85rem; margin-top:10px;"></p>
   </div>
@@ -145,7 +145,6 @@
   let currentTicketId = null;
   let lastScanned = "";
 
-  // Auth stav
   onAuthStateChanged(auth, (user) => {
     if (user) {
       loginBox.classList.add("hidden");
@@ -161,16 +160,22 @@
     }
   });
 
-  document.getElementById("btn-login").addEventListener("click", async () => {
-    const email = document.getElementById("email").value;
+  async function doLogin() {
+    const user = document.getElementById("username").value.trim().toLowerCase();
     const pass = document.getElementById("password").value;
     const err = document.getElementById("login-error");
     err.textContent = "";
+    if (!user || !pass) { err.textContent = "Vyplň jméno i heslo."; return; }
     try {
-      await signInWithEmailAndPassword(auth, email, pass);
+      await signInWithEmailAndPassword(auth, `${user}@hra.local`, pass);
     } catch (e) {
-      err.textContent = "Špatný e-mail nebo heslo.";
+      err.textContent = "Špatné jméno nebo heslo.";
     }
+  }
+
+  document.getElementById("btn-login").addEventListener("click", doLogin);
+  document.getElementById("password").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") doLogin();
   });
 
   btnLogout.addEventListener("click", () => signOut(auth));
