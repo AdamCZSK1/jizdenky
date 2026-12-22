@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Průvodčí – Terminál</title>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <style>
+    :root { --primary: #0f4c81; --ok: #16a34a; --warn: #d97706; --err: #dc2626; --panel: #1e293b; }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, sans-serif; }
+    body { background: #0f172a; color: white; min-height: 100vh; padding-bottom: 40px; }
+    header { background: var(--panel); padding: 14px 18px; display: flex; justify-content: space-between; align-items: center; }
+    header a { color: #94a3b8; text-decoration: none; font-size: 0.9rem; margin-left: 12px; }
+    .container { max-width: 520px; margin: 20px auto; padding: 0 16px; }
+    .card { background: var(--panel); padding: 20px; border-radius: 14px; margin-bottom: 16px; }
+    .tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 18px; }
+    .tab-btn { background: #334155; color: #cbd5e1; border: none; padding: 12px; border-radius: 10px; font-weight: 700; cursor: pointer; font-size: 0.95rem; }
+    .tab-btn.active { background: #2563eb; color: white; }
+    #reader { width: 100%; border-radius: 12px; overflow: hidden; background: black; margin-bottom: 14px; }
+    .manual-box { display: flex; gap: 8px; margin-bottom: 16px; }
+    input, select { width: 100%; padding: 11px 12px; border-radius: 8px; border: 1px solid #475569; background: #0f172a; color: white; font-size: 1rem; margin-top: 4px; }
+    label { display: block; font-size: 0.85rem; color: #cbd5e1; margin-bottom: 12px; }
+    .btn { background: #2563eb; color: white; border: none; padding: 12px 16px; border-radius: 8px; font-weight: 700; cursor: pointer; font-size: 0.95rem; }
+    .btn-danger { background: var(--err); padding: 6px 12px; font-size: 0.85rem; }
+    .btn-ok { background: var(--ok); width: 100%; padding: 14px; font-size: 1.05rem; }
+    .result-card { border-radius: 14px; padding: 18px; margin-top: 14px; display: none; }
+    .res-valid { background: #14532d; border: 2px solid var(--ok); }
+    .res-used { background: #78350f; border: 2px solid var(--warn); }
+    .res-invalid { background: #7f1d1d; border: 2px solid var(--err); }
+    .res-title { font-size: 1.25rem; font-weight: 800; margin-bottom: 8px; }
+    .res-info { font-size: 0.95rem; line-height: 1.6; }
+    .issued-box { background: white; color: #0f172a; border-radius: 14px; padding: 20px; text-align: center; margin-top: 16px; }
+    .issued-id { font-family: monospace; font-size: 1.25rem; font-weight: 800; color: var(--primary); margin: 6px 0 12px; }
+    .qr-center { display: flex; justify-content: center; margin: 14px 0; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+
+<header>
+  <strong>🎫 Terminál průvodčího</strong>
+  <div>
+    <a href="index.html">E-shop</a>
+    <a href="admin.html">Admin</a>
+    <button id="btn-logout" class="btn btn-danger hidden" style="margin-left:10px;">Odhlásit</button>
+  </div>
+</header>
+
+<div class="container">
+  <!-- Přihlášení průvodčího -->
+  <div id="login-box" class="card" style="margin-top: 30px;">
+    <h2 style="margin-bottom:14px;">Přihlášení průvodčího</h2>
+    <label>E-mail <input type="email" id="email" placeholder="pruvodci@hra.cz"></label>
+    <label>Heslo <input type="password" id="password"></label>
+    <button class="btn" id="btn-login" style="width:100%; margin-top:6px;">Přihlásit se</button>
+    <p id="login-error" style="color:#f87171; font-size:0.85rem; margin-top:10px;"></p>
+  </div>
+
+  <!-- Hlavní rozhraní průvodčího -->
+  <div id="conductor-panel" class="hidden">
+    <div class="tabs">
+      <button class="tab-btn active" id="tab-scan">📷 Kontrola QR</button>
+      <button class="tab-btn" id="tab-sell">🧾 Vydat jízdenku</button>
+    </div>
+
+    <!-- ZÁLOŽKA 1: KONTROLA -->
+    <div id="view-scan">
+      <div id="reader"></div>
+      <div class="manual-box">
+        <input type="text" id="manual-id" placeholder="Ruční ID (např. JIZ-A1B2C3)" style="margin-top:0; text-transform:uppercase;">
+        <button class="btn" id="btn-check">Ověřit</button>
+      </div>
+      <div id="result" class="result-card">
+        <div id="res-title" class="res-title"></div>
+        <div id="res-info" class="res-info"></div>
+        <button id="btn-punch" class="btn btn-ok" style="margin-top:14px; display:none;">✓ Označit jako odbaveno</button>
+      </div>
+    </div>
+
+    <!-- ZÁLOŽKA 2: PRODEJ VE VLAKU -->
+    <div id="view-sell" class="hidden">
+      <div class="card">
+        <h3 style="margin-bottom:14px;">Vydání jízdenky ve vlaku</h3>
+        <label>Spoj
+          <select id="sell-spoj"></select>
+        </label>
+        <label>Jméno cestujícího (volitelné)
+          <input type="text" id="sell-jmeno" placeholder="Cestující ve vlaku">
+        </label>
+        <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px;">
+          <label>Tarif
+            <select id="sell-tarif">
+              <option value="1" data-label="Obyčejné (100 %)">Obyčejné (100 %)</option>
+              <option value="0.5" data-label="Student / ISIC (50 %)">Student / ISIC (50 %)</option>
+              <option value="0.25" data-label="ZTP (25 %)">ZTP (25 %)</option>
+            </select>
+          </label>
+          <label>Počet osob
+            <input type="number" id="sell-pocet" value="1" min="1" max="10">
+          </label>
+        </div>
+        <label>Způsob platby
+          <select id="sell-platba">
+            <option value="Hotově u průvodčího">💵 Hotově</option>
+            <option value="Kartou u průvodčího">💳 Kartou (terminál)</option>
+          </select>
+        </label>
+        <div style="display:flex; justify-content:space-between; font-size:1.15rem; font-weight:700; margin:14px 0;">
+          <span>K úhradě:</span>
+          <span id="sell-total" style="color:#4ade80;">0 Kč</span>
+        </div>
+        <button class="btn btn-ok" id="btn-issue">Vydat a odbavit jízdenku</button>
+      </div>
+
+      <!-- Zobrazení právě vydané jízdenky -->
+      <div id="issued-result" class="issued-box hidden">
+        <div style="font-size:0.85rem; color:#64748b; text-transform:uppercase;">Vydaná jízdenka (Odbaveno)</div>
+        <div class="issued-id" id="iss-id"></div>
+        <div id="iss-info" style="font-size:0.9rem; line-height:1.5;"></div>
+        <div class="qr-center"><div id="iss-qr"></div></div>
+        <button class="btn" id="btn-issue-next" style="width:100%;">Vydat další</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script type="module">
+  import { db, auth } from "./firebase-config.js";
+  import { signInWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+  import { ref, get, set, update, onValue } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+  const loginBox = document.getElementById("login-box");
+  const conductorPanel = document.getElementById("conductor-panel");
+  const btnLogout = document.getElementById("btn-logout");
+
+  const tabScan = document.getElementById("tab-scan");
+  const tabSell = document.getElementById("tab-sell");
+  const viewScan = document.getElementById("view-scan");
+  const viewSell = document.getElementById("view-sell");
+
+  let html5QrCode = null;
+  let scannerRunning = false;
+  let spojeMap = {};
+  let currentTicketId = null;
+  let lastScanned = "";
+
+  // Auth stav
+  onAuthStateChanged(auth, (user) => {
+    if (user) {
+      loginBox.classList.add("hidden");
+      conductorPanel.classList.remove("hidden");
+      btnLogout.classList.remove("hidden");
+      loadSpojeForSell();
+      startScanner();
+    } else {
+      stopScanner();
+      loginBox.classList.remove("hidden");
+      conductorPanel.classList.add("hidden");
+      btnLogout.classList.add("hidden");
+    }
+  });
+
+  document.getElementById("btn-login").addEventListener("click", async () => {
+    const email = document.getElementById("email").value;
+    const pass = document.getElementById("password").value;
+    const err = document.getElementById("login-error");
+    err.textContent = "";
+    try {
+      await signInWithEmailAndPassword(auth, email, pass);
+    } catch (e) {
+      err.textContent = "Špatný e-mail nebo heslo.";
+    }
+  });
+
+  btnLogout.addEventListener("click", () => signOut(auth));
+
+  // Přepínání záložek
+  tabScan.addEventListener("click", () => {
+    tabScan.classList.add("active");
+    tabSell.classList.remove("active");
+    viewScan.classList.remove("hidden");
+    viewSell.classList.add("hidden");
+    startScanner();
+  });
+
+  tabSell.addEventListener("click", () => {
+    tabSell.classList.add("active");
+    tabScan.classList.remove("active");
+    viewSell.classList.remove("hidden");
+    viewScan.classList.add("hidden");
+    stopScanner();
+  });
+
+  // --- SKENER ---
+  function startScanner() {
+    if (scannerRunning) return;
+    if (!html5QrCode) html5QrCode = new Html5Qrcode("reader");
+    html5QrCode.start(
+      { facingMode: "environment" },
+      { fps: 10, qrbox: { width: 240, height: 240 } },
+      (decodedText) => {
+        if (decodedText !== lastScanned) {
+          lastScanned = decodedText;
+          if (navigator.vibrate) navigator.vibrate(120);
+          checkTicket(decodedText);
+          setTimeout(() => { lastScanned = ""; }, 3000);
+        }
+      }
+    ).then(() => {
+      scannerRunning = true;
+    }).catch(() => {
+      document.getElementById("reader").innerHTML = `<p style="padding:16px;color:#94a3b8;text-align:center;">Kameru se nepodařilo spustit (použij HTTPS nebo ruční ID).</p>`;
+    });
+  }
+
+  function stopScanner() {
+    if (html5QrCode && scannerRunning) {
+      html5QrCode.stop().then(() => { scannerRunning = false; }).catch(() => {});
+    }
+  }
+
+  // --- KONTROLA JÍZDENKY ---
+  const resultCard = document.getElementById("result");
+  const resTitle = document.getElementById("res-title");
+  const resInfo = document.getElementById("res-info");
+  const btnPunch = document.getElementById("btn-punch");
+
+  async function checkTicket(id) {
+    const cleanId = id.trim().toUpperCase();
+    if (!cleanId) return;
+
+    const snap = await get(ref(db, `jizdenky/${cleanId}`));
+    resultCard.style.display = "block";
+    resultCard.className = "result-card";
+    btnPunch.style.display = "none";
+
+    if (!snap.exists()) {
+      resultCard.classList.add("res-invalid");
+      resTitle.textContent = "❌ NEPLATNÁ JÍZDENKA";
+      resInfo.innerHTML = `ID <strong>${cleanId}</strong> nebylo v systému nalezeno.`;
+      return;
+    }
+
+    const t = snap.val();
+    currentTicketId = cleanId;
+    const details = `
+      <strong>ID:</strong> ${t.id}<br>
+      <strong>Cestující:</strong> ${t.jmeno}<br>
+      <strong>Spoj:</strong> ${t.cisloSpoje} (${t.odkud} → ${t.kam})<br>
+      <strong>Čas:</strong> ${t.odjezd} – ${t.prijezd}<br>
+      <strong>Tarif:</strong> ${t.tarif} (${t.pocetOsob}x) • ${t.celkemKc} Kč
+    `;
+
+    if (t.odbaveno) {
+      resultCard.classList.add("res-used");
+      resTitle.textContent = "⚠️ JIŽ ODBAVENO";
+      resInfo.innerHTML = `${details}<br><strong>Zkontrolováno:</strong> ${t.casOdbaveni}`;
+    } else {
+      resultCard.classList.add("res-valid");
+      resTitle.textContent = "✅ PLATNÁ JÍZDENKA";
+      resInfo.innerHTML = details;
+      btnPunch.style.display = "block";
+    }
+  }
+
+  btnPunch.addEventListener("click", async () => {
+    if (!currentTicketId) return;
+    const now = new Date().toLocaleString("cs-CZ");
+    await update(ref(db, `jizdenky/${currentTicketId}`), {
+      odbaveno: true,
+      casOdbaveni: now
+    });
+    checkTicket(currentTicketId);
+  });
+
+  document.getElementById("btn-check").addEventListener("click", () => {
+    checkTicket(document.getElementById("manual-id").value);
+  });
+
+  // --- PRODEJ JÍZDENKY VE VLAKU ---
+  const sellSpoj = document.getElementById("sell-spoj");
+  const sellTarif = document.getElementById("sell-tarif");
+  const sellPocet = document.getElementById("sell-pocet");
+  const sellTotal = document.getElementById("sell-total");
+
+  let spojeLoaded = false;
+  function loadSpojeForSell() {
+    if (spojeLoaded) return;
+    spojeLoaded = true;
+    onValue(ref(db, "spoje"), (snap) => {
+      const data = snap.val();
+      spojeMap = data || {};
+      sellSpoj.innerHTML = "";
+      if (!data) {
+        sellSpoj.innerHTML = `<option value="">Žádné spoje v systému</option>`;
+        updateSellTotal();
+        return;
+      }
+      Object.entries(data).forEach(([id, s]) => {
+        const opt = document.createElement("option");
+        opt.value = id;
+        opt.textContent = `${s.cislo}: ${s.odkud} → ${s.kam} (${s.odjezd}) – ${s.cena} Kč`;
+        sellSpoj.appendChild(opt);
+      });
+      updateSellTotal();
+    });
+  }
+
+  function updateSellTotal() {
+    const s = spojeMap[sellSpoj.value];
+    if (!s) { sellTotal.textContent = "0 Kč"; return 0; }
+    const koef = parseFloat(sellTarif.value);
+    const pocet = Math.max(1, parseInt(sellPocet.value) || 1);
+    const celkem = Math.round(s.cena * koef * pocet);
+    sellTotal.textContent = `${celkem} Kč`;
+    return celkem;
+  }
+
+  sellSpoj.addEventListener("change", updateSellTotal);
+  sellTarif.addEventListener("change", updateSellTotal);
+  sellPocet.addEventListener("input", updateSellTotal);
+
+  function generateTicketId() {
+    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    let code = "POP-";
+    for (let i = 0; i < 6; i++) code += chars[Math.floor(Math.random() * chars.length)];
+    return code;
+  }
+
+  document.getElementById("btn-issue").addEventListener("click", async () => {
+    const s = spojeMap[sellSpoj.value];
+    if (!s) { alert("Nejdřív vyber spoj."); return; }
+
+    const jmeno = document.getElementById("sell-jmeno").value.trim() || "Cestující ve vlaku";
+    const tarifLabel = sellTarif.options[sellTarif.selectedIndex].dataset.label;
+    const pocet = Math.max(1, parseInt(sellPocet.value) || 1);
+    const platba = document.getElementById("sell-platba").value;
+    const celkemKc = updateSellTotal();
+    const ticketId = generateTicketId();
+    const now = new Date().toLocaleString("cs-CZ");
+
+    const ticketData = {
+      id: ticketId,
+      spojId: sellSpoj.value,
+      cisloSpoje: s.cislo,
+      odkud: s.odkud,
+      kam: s.kam,
+      odjezd: s.odjezd,
+      prijezd: s.prijezd,
+      jmeno,
+      tarif: tarifLabel,
+      pocetOsob: pocet,
+      platba,
+      celkemKc,
+      casVydani: now,
+      vydalPruvodci: true,
+      odbaveno: true,
+      casOdbaveni: now
+    };
+
+    await set(ref(db, `jizdenky/${ticketId}`), ticketData);
+
+    document.getElementById("iss-id").textContent = ticketId;
+    document.getElementById("iss-info").innerHTML = `
+      <strong>${s.cislo}: ${s.odkud} → ${s.kam}</strong><br>
+      ${jmeno} • ${tarifLabel} (${pocet}x)<br>
+      <strong>${celkemKc} Kč</strong> (${platba})
+    `;
+    const qrEl = document.getElementById("iss-qr");
+    qrEl.innerHTML = "";
+    new QRCode(qrEl, { text: ticketId, width: 170, height: 170 });
+
+    document.getElementById("issued-result").classList.remove("hidden");
+    document.getElementById("sell-jmeno").value = "";
+  });
+
+  document.getElementById("btn-issue-next").addEventListener("click", () => {
+    document.getElementById("issued-result").classList.add("hidden");
+  });
+</script>
+</body>
+</html>

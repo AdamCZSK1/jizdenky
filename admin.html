@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Admin – Správa spojů</title>
+  <style>
+    :root { --primary: #0f4c81; --danger: #dc2626; --bg: #f1f5f9; --border: #e2e8f0; }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, sans-serif; }
+    body { background: var(--bg); color: #1e293b; padding-bottom: 40px; }
+    header { background: var(--primary); color: white; padding: 16px 20px; display: flex; justify-content: space-between; align-items: center; }
+    header a { color: white; text-decoration: none; font-size: 0.9rem; margin-left: 14px; }
+    .container { max-width: 900px; margin: 24px auto; padding: 0 16px; }
+    .card { background: white; padding: 20px; border-radius: 12px; box-shadow: 0 2px 10px rgba(0,0,0,0.05); margin-bottom: 20px; border: 1px solid var(--border); }
+    h2 { margin-bottom: 14px; color: var(--primary); font-size: 1.15rem; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+    input { width: 100%; padding: 9px 12px; border: 1px solid #cbd5e1; border-radius: 8px; margin-top: 4px; }
+    label { font-size: 0.85rem; font-weight: 600; display: block; }
+    .btn { background: var(--primary); color: white; border: none; padding: 10px 16px; border-radius: 8px; font-weight: 600; cursor: pointer; }
+    .btn-danger { background: var(--danger); padding: 6px 12px; font-size: 0.85rem; }
+    .row-item { display: flex; justify-content: space-between; align-items: center; padding: 12px; border-bottom: 1px solid var(--border); gap: 10px; flex-wrap: wrap; }
+    .badge-ok { background: #dcfce7; color: #166534; padding: 2px 8px; border-radius: 6px; font-size: 0.8rem; font-weight: 700; }
+    .badge-wait { background: #fef9c3; color: #854d0e; padding: 2px 8px; border-radius: 6px; font-size: 0.8rem; font-weight: 700; }
+    .badge-pop { background: #e0f2fe; color: #0369a1; padding: 2px 8px; border-radius: 6px; font-size: 0.8rem; font-weight: 700; margin-left: 4px; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>⚙️ Admin rozhraní</h1>
+  <div>
+    <a href="index.html">E-shop</a>
+    <a href="pruvodci.html">Průvodčí</a>
+    <button id="btn-logout" class="btn btn-danger hidden" style="margin-left:14px;">Odhlásit</button>
+  </div>
+</header>
+
+<div class="container">
+  <!-- Přihlášení -->
+  <div id="login-box" class="card" style="max-width:400px; margin: 40px auto;">
+    <h2>Přihlášení do adminu</h2>
+    <div style="margin-bottom:12px;">
+      <label>E-mail <input type="email" id="email" placeholder="admin@hra.cz"></label>
+    </div>
+    <div style="margin-bottom:16px;">
+      <label>Heslo <input type="password" id="password"></label>
+    </div>
+    <button class="btn" id="btn-login" style="width:100%;">Přihlásit se</button>
+    <p id="login-error" style="color:var(--danger); font-size:0.85rem; margin-top:10px;"></p>
+  </div>
+
+  <!-- Admin obsah -->
+  <div id="admin-panel" class="hidden">
+    <div class="card">
+      <h2>Přidat nový spoj</h2>
+      <form id="spoj-form">
+        <div class="grid">
+          <label>Číslo / typ spoje * <input type="text" id="cislo" placeholder="R 666 / Os 7401" required></label>
+          <label>Dopravce <input type="text" id="dopravce" placeholder="např. České dráhy"></label>
+          <label>Odkud * <input type="text" id="odkud" placeholder="Plzeň hl.n." required></label>
+          <label>Kam * <input type="text" id="kam" placeholder="Praha hl.n." required></label>
+          <label>Odjezd * <input type="time" id="odjezd" required></label>
+          <label>Příjezd * <input type="time" id="prijezd" required></label>
+          <label>Cena (Kč) * <input type="number" id="cena" min="0" placeholder="149" required></label>
+          <label>Poznámka <input type="text" id="poznamka" placeholder="např. 1. třída, Wi-Fi"></label>
+        </div>
+        <button type="submit" class="btn" style="margin-top:14px;">+ Uložit spoj</button>
+      </form>
+    </div>
+
+    <div class="card">
+      <h2>Aktivní spoje</h2>
+      <div id="admin-spoje-list">Načítám...</div>
+    </div>
+
+    <div class="card">
+      <h2>Vydané jízdenky</h2>
+      <div id="admin-jizdenky-list">Načítám...</div>
+    </div>
+  </div>
+</div>
+
+<script type="module">
+  import { db, auth } from "./firebase-config.js";
+  import { signInWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+  import { ref, push, remove, onValue } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+  const loginBox = document.getElementById("login-box");
+  const adminPanel = document.getElementById("admin-panel");
+  const btnLogout = document.getElementById("btn-logout");
+
+  onAuthStateChanged(auth, (user) => {
+    if (user) {
+      loginBox.classList.add("hidden");
+      adminPanel.classList.remove("hidden");
+      btnLogout.classList.remove("hidden");
+      loadAdminData();
+    } else {
+      loginBox.classList.remove("hidden");
+      adminPanel.classList.add("hidden");
+      btnLogout.classList.add("hidden");
+    }
+  });
+
+  document.getElementById("btn-login").addEventListener("click", async () => {
+    const email = document.getElementById("email").value;
+    const pass = document.getElementById("password").value;
+    const err = document.getElementById("login-error");
+    err.textContent = "";
+    try {
+      await signInWithEmailAndPassword(auth, email, pass);
+    } catch (e) {
+      err.textContent = "Špatný e-mail nebo heslo.";
+    }
+  });
+
+  btnLogout.addEventListener("click", () => signOut(auth));
+
+  document.getElementById("spoj-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const novySpoj = {
+      cislo: document.getElementById("cislo").value.trim(),
+      dopravce: document.getElementById("dopravce").value.trim(),
+      odkud: document.getElementById("odkud").value.trim(),
+      kam: document.getElementById("kam").value.trim(),
+      odjezd: document.getElementById("odjezd").value,
+      prijezd: document.getElementById("prijezd").value,
+      cena: Number(document.getElementById("cena").value),
+      poznamka: document.getElementById("poznamka").value.trim()
+    };
+    await push(ref(db, "spoje"), novySpoj);
+    e.target.reset();
+  });
+
+  let loaded = false;
+  function loadAdminData() {
+    if (loaded) return;
+    loaded = true;
+
+    onValue(ref(db, "spoje"), (snap) => {
+      const el = document.getElementById("admin-spoje-list");
+      const data = snap.val();
+      if (!data) { el.innerHTML = "<p style='color:#64748b'>Žádné spoje.</p>"; return; }
+      el.innerHTML = "";
+      Object.entries(data).forEach(([id, s]) => {
+        const div = document.createElement("div");
+        div.className = "row-item";
+        div.innerHTML = `
+          <div><strong>${s.cislo}</strong>: ${s.odkud} → ${s.kam} (${s.odjezd}–${s.prijezd}) • <strong>${s.cena} Kč</strong></div>
+          <button class="btn btn-danger">Smazat</button>
+        `;
+        div.querySelector("button").addEventListener("click", () => remove(ref(db, `spoje/${id}`)));
+        el.appendChild(div);
+      });
+    });
+
+    onValue(ref(db, "jizdenky"), (snap) => {
+      const el = document.getElementById("admin-jizdenky-list");
+      const data = snap.val();
+      if (!data) { el.innerHTML = "<p style='color:#64748b'>Zatím žádné prodané jízdenky.</p>"; return; }
+      el.innerHTML = "";
+      Object.values(data).reverse().forEach((t) => {
+        const div = document.createElement("div");
+        div.className = "row-item";
+        div.innerHTML = `
+          <div>
+            <strong>${t.id}</strong> – ${t.jmeno} (${t.cisloSpoje}: ${t.odkud} → ${t.kam}, ${t.celkemKc} Kč)
+            ${t.vydalPruvodci ? `<span class="badge-pop">POP / Průvodčí</span>` : ""}
+          </div>
+          <div>
+            ${t.odbaveno ? `<span class="badge-ok">Odbaveno (${t.casOdbaveni})</span>` : `<span class="badge-wait">Nezkontrolováno</span>`}
+            <button class="btn btn-danger" style="margin-left:8px;">Smazat</button>
+          </div>
+        `;
+        div.querySelector("button").addEventListener("click", () => remove(ref(db, `jizdenky/${t.id}`)));
+        el.appendChild(div);
+      });
+    });
+  }
+</script>
+</body>
+</html>
