@@ -3,13 +3,13 @@ import { getDatabase } from "https://www.gstatic.com/firebasejs/10.12.2/firebase
 import { getAuth } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 
 const firebaseConfig = {
-  apiKey: "TVUJ_API_KEY",
-  authDomain: "TVUJ_PROJEKT.firebaseapp.com",
-  databaseURL: "https://TVUJ_PROJEKT-default-rtdb.europe-west1.firebasedatabase.app",
-  projectId: "TVUJ_PROJEKT",
-  storageBucket: "TVUJ_PROJEKT.appspot.com",
-  messagingSenderId: "TVOJE_SENDER_ID",
-  appId: "TVOJE_APP_ID"
+  apiKey: "AIzaSyDD5ibqXoGHm3nGghyRD3fht0alvXiygHo",
+  authDomain: "vlak-jizdenky.firebaseapp.com",
+  databaseURL: "https://vlak-jizdenky-default-rtdb.europe-west1.firebasedatabase.app",
+  projectId: "vlak-jizdenky",
+  storageBucket: "vlak-jizdenky.firebasestorage.app",
+  messagingSenderId: "184794196602",
+  appId: "1:184794196602:web:abbdee47ec12fff72fe9c3"
 };
 
 const app = initializeApp(firebaseConfig);
