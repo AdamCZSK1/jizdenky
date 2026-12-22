@@ -27,16 +27,48 @@
     .btn-danger { background: var(--err); padding: 6px 12px; font-size: 0.85rem; }
     .btn-stop { background: #475569; }
     .btn-ok { background: var(--ok); width: 100%; padding: 14px; font-size: 1.05rem; }
-    .result-card { border-radius: 14px; padding: 18px; margin-top: 14px; display: none; }
-    .res-valid { background: #14532d; border: 2px solid var(--ok); }
-    .res-used { background: #78350f; border: 2px solid var(--warn); }
-    .res-invalid { background: #7f1d1d; border: 2px solid var(--err); }
-    .res-title { font-size: 1.25rem; font-weight: 800; margin-bottom: 8px; }
-    .res-info { font-size: 0.95rem; line-height: 1.6; }
     .issued-box { background: white; color: #0f172a; border-radius: 14px; padding: 20px; text-align: center; margin-top: 16px; }
     .issued-id { font-family: monospace; font-size: 1.25rem; font-weight: 800; color: var(--primary); margin: 6px 0 12px; }
     .qr-center { display: flex; justify-content: center; margin: 14px 0; }
     .hidden { display: none !important; }
+
+    /* Full-screen detail kontrolované jízdenky */
+    .fs-overlay {
+      position: fixed; inset: 0; z-index: 9999;
+      background: #0f172a; display: flex; flex-direction: column;
+      overflow-y: auto;
+    }
+    .fs-header {
+      padding: 22px 20px; text-align: center; position: relative;
+    }
+    .fs-valid .fs-header { background: var(--ok); }
+    .fs-used .fs-header { background: var(--warn); }
+    .fs-invalid .fs-header { background: var(--err); }
+    .fs-close-x {
+      position: absolute; top: 14px; right: 14px;
+      background: rgba(0,0,0,0.25); color: white; border: none;
+      width: 38px; height: 38px; border-radius: 50%;
+      font-size: 1.2rem; font-weight: 700; cursor: pointer;
+    }
+    .fs-status { font-size: 1.5rem; font-weight: 800; letter-spacing: 0.5px; }
+    .fs-id {
+      font-family: monospace; font-size: 1.15rem; margin-top: 6px;
+      background: rgba(0,0,0,0.2); display: inline-block; padding: 4px 12px; border-radius: 8px;
+    }
+    .fs-body {
+      flex: 1; padding: 20px; max-width: 540px; width: 100%; margin: 0 auto;
+    }
+    .fs-row {
+      display: flex; justify-content: space-between; gap: 12px;
+      padding: 13px 0; border-bottom: 1px solid #334155; font-size: 1.05rem;
+    }
+    .fs-row span:first-child { color: #94a3b8; }
+    .fs-row span:last-child { font-weight: 700; text-align: right; }
+    .fs-actions {
+      padding: 16px 20px 28px; max-width: 540px; width: 100%; margin: 0 auto;
+      display: flex; flex-direction: column; gap: 10px;
+    }
+    .fs-actions .btn { padding: 15px; font-size: 1.05rem; width: 100%; }
   </style>
 </head>
 <body>
@@ -79,11 +111,6 @@
       <div class="manual-box">
         <input type="text" id="manual-id" placeholder="Ruční ID (např. JIZ-A1B2C3)" style="margin-top:0; text-transform:uppercase;">
         <button class="btn" id="btn-check">Ověřit</button>
-      </div>
-      <div id="result" class="result-card">
-        <div id="res-title" class="res-title"></div>
-        <div id="res-info" class="res-info"></div>
-        <button id="btn-punch" class="btn btn-ok" style="margin-top:14px; display:none;">✓ Označit jako odbaveno</button>
       </div>
     </div>
 
@@ -142,6 +169,20 @@
   </div>
 </div>
 
+<!-- FULL-SCREEN DETAIL JÍZDENKY -->
+<div id="fs-overlay" class="fs-overlay hidden">
+  <div class="fs-header">
+    <button class="fs-close-x" id="btn-fs-close" title="Zavřít">✕</button>
+    <div class="fs-status" id="fs-status"></div>
+    <div class="fs-id" id="fs-id"></div>
+  </div>
+  <div class="fs-body" id="fs-body"></div>
+  <div class="fs-actions">
+    <button id="btn-punch" class="btn btn-ok hidden">✓ Označit jako odbaveno</button>
+    <button id="btn-fs-next" class="btn">📷 Další kontrola</button>
+  </div>
+</div>
+
 <script type="module">
   import { db, auth } from "./firebase-config.js";
   import { signInWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
@@ -160,11 +201,19 @@
   const btnStopCam = document.getElementById("btn-stop-cam");
   const camError = document.getElementById("cam-error");
 
+  const fsOverlay = document.getElementById("fs-overlay");
+  const fsStatus = document.getElementById("fs-status");
+  const fsId = document.getElementById("fs-id");
+  const fsBody = document.getElementById("fs-body");
+  const btnPunch = document.getElementById("btn-punch");
+  const btnFsClose = document.getElementById("btn-fs-close");
+  const btnFsNext = document.getElementById("btn-fs-next");
+
   let html5QrCode = null;
   let scannerRunning = false;
   let spojeMap = {};
   let currentTicketId = null;
-  let lastScanned = "";
+  let cameFromCamera = false;
 
   onAuthStateChanged(auth, (user) => {
     if (user) {
@@ -174,6 +223,7 @@
       loadSpojeForSell();
     } else {
       stopScanner();
+      fsOverlay.classList.add("hidden");
       loginBox.classList.remove("hidden");
       conductorPanel.classList.add("hidden");
       btnLogout.classList.add("hidden");
@@ -225,13 +275,10 @@
     camError.innerHTML = "";
   }
 
-  const onScanSuccess = (decodedText) => {
-    if (decodedText !== lastScanned) {
-      lastScanned = decodedText;
-      if (navigator.vibrate) navigator.vibrate(120);
-      checkTicket(decodedText);
-      setTimeout(() => { lastScanned = ""; }, 3000);
-    }
+  const onScanSuccess = async (decodedText) => {
+    if (navigator.vibrate) navigator.vibrate(120);
+    await stopScanner();
+    checkTicket(decodedText, true);
   };
 
   async function startScanner() {
@@ -275,60 +322,79 @@
   btnStartCam.addEventListener("click", startScanner);
   btnStopCam.addEventListener("click", stopScanner);
 
-  // --- KONTROLA JÍZDENKY ---
-  const resultCard = document.getElementById("result");
-  const resTitle = document.getElementById("res-title");
-  const resInfo = document.getElementById("res-info");
-  const btnPunch = document.getElementById("btn-punch");
-
-  async function checkTicket(id) {
+  // --- KONTROLA JÍZDENKY (FULL-SCREEN) ---
+  async function checkTicket(id, fromCamera = false) {
     const cleanId = id.trim().toUpperCase();
     if (!cleanId) return;
 
+    cameFromCamera = fromCamera;
+    if (scannerRunning) await stopScanner();
+
     const snap = await get(ref(db, `jizdenky/${cleanId}`));
-    resultCard.style.display = "block";
-    resultCard.className = "result-card";
-    btnPunch.style.display = "none";
+
+    fsOverlay.className = "fs-overlay";
+    btnPunch.classList.add("hidden");
+    fsId.textContent = cleanId;
 
     if (!snap.exists()) {
-      resultCard.classList.add("res-invalid");
-      resTitle.textContent = "❌ NEPLATNÁ JÍZDENKA";
-      resInfo.innerHTML = `ID <strong>${cleanId}</strong> nebylo v systému nalezeno.`;
+      fsOverlay.classList.add("fs-invalid");
+      fsStatus.textContent = "❌ NEPLATNÁ JÍZDENKA";
+      fsBody.innerHTML = `
+        <div style="text-align:center; padding: 30px 10px; font-size:1.1rem; color:#fecaca;">
+          Jízdenka s ID <strong>${cleanId}</strong> nebyla v databázi nalezena.
+        </div>
+      `;
       return;
     }
 
     const t = snap.val();
     currentTicketId = cleanId;
-    const details = `
-      <strong>ID:</strong> ${t.id}<br>
-      <strong>Cestující:</strong> ${t.jmeno}<br>
-      <strong>Spoj:</strong> ${t.cisloSpoje}<br>
-      <strong>Úsek:</strong> ${t.odkud} → ${t.kam}<br>
-      <strong>Čas:</strong> ${t.odjezd} – ${t.prijezd}<br>
-      <strong>Tarif:</strong> ${t.tarif} (${t.pocetOsob}x) • ${t.celkemKc} Kč
-    `;
+
+    const rows = [
+      ["Cestující", t.jmeno],
+      ["Spoj", t.cisloSpoje],
+      ["Úsek", `${t.odkud} → ${t.kam}`],
+      ["Odjezd – Příjezd", `${t.odjezd} – ${t.prijezd}`],
+      ["Tarif / Osob", `${t.tarif} (${t.pocetOsob}x)`],
+      ["Cena", `${t.celkemKc} Kč`],
+      ["Platba", t.platba],
+      ["Vydáno", t.casVydani]
+    ];
 
     if (t.odbaveno) {
-      resultCard.classList.add("res-used");
-      resTitle.textContent = "⚠️ JIŽ ODBAVENO";
-      resInfo.innerHTML = `${details}<br><strong>Zkontrolováno:</strong> ${t.casOdbaveni}`;
+      fsOverlay.classList.add("fs-used");
+      fsStatus.textContent = "⚠️ JIŽ ODBAVENO";
+      rows.push(["Zkontrolováno", t.casOdbaveni]);
     } else {
-      resultCard.classList.add("res-valid");
-      resTitle.textContent = "✅ PLATNÁ JÍZDENKA";
-      resInfo.innerHTML = details;
-      btnPunch.style.display = "block";
+      fsOverlay.classList.add("fs-valid");
+      fsStatus.textContent = "✅ PLATNÁ JÍZDENKA";
+      btnPunch.classList.remove("hidden");
     }
+
+    fsBody.innerHTML = rows.map(([k, v]) =>
+      `<div class="fs-row"><span>${k}</span><span>${v || "—"}</span></div>`
+    ).join("");
   }
 
   btnPunch.addEventListener("click", async () => {
     if (!currentTicketId) return;
     const now = new Date().toLocaleString("cs-CZ");
     await update(ref(db, `jizdenky/${currentTicketId}`), { odbaveno: true, casOdbaveni: now });
-    checkTicket(currentTicketId);
+    checkTicket(currentTicketId, cameFromCamera);
+  });
+
+  btnFsClose.addEventListener("click", () => {
+    fsOverlay.classList.add("hidden");
+  });
+
+  btnFsNext.addEventListener("click", () => {
+    fsOverlay.classList.add("hidden");
+    document.getElementById("manual-id").value = "";
+    if (cameFromCamera) startScanner();
   });
 
   document.getElementById("btn-check").addEventListener("click", () => {
-    checkTicket(document.getElementById("manual-id").value);
+    checkTicket(document.getElementById("manual-id").value, false);
   });
 
   // --- PRODEJ JÍZDENKY VE VLAKU (S ÚSEKY) ---
