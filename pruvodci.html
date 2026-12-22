@@ -94,6 +94,14 @@
         <label>Spoj
           <select id="sell-spoj"></select>
         </label>
+        <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px;">
+          <label>Odkud
+            <select id="sell-from"></select>
+          </label>
+          <label>Kam
+            <select id="sell-to"></select>
+          </label>
+        </div>
         <label>Jméno cestujícího (volitelné)
           <input type="text" id="sell-jmeno" placeholder="Cestující ve vlaku">
         </label>
@@ -192,7 +200,6 @@
 
   btnLogout.addEventListener("click", () => signOut(auth));
 
-  // Přepínání záložek
   tabScan.addEventListener("click", () => {
     tabScan.classList.add("active");
     tabSell.classList.remove("active");
@@ -213,7 +220,6 @@
     camError.style.display = "block";
     camError.innerHTML = `<strong>Chyba kamery:</strong> ${msg}`;
   }
-
   function clearCamError() {
     camError.style.display = "none";
     camError.innerHTML = "";
@@ -231,28 +237,21 @@
   async function startScanner() {
     if (scannerRunning) return;
     clearCamError();
-
     if (!window.isSecureContext) {
       showCamError("Stránka neběží přes HTTPS. Otevři ji přes https://...github.io/...");
       return;
     }
-
     if (!html5QrCode) html5QrCode = new Html5Qrcode("reader");
     const config = { fps: 10, qrbox: { width: 240, height: 240 } };
-
     try {
       await html5QrCode.start({ facingMode: "environment" }, config, onScanSuccess);
       scannerRunning = true;
       btnStartCam.classList.add("hidden");
       btnStopCam.classList.remove("hidden");
     } catch (err1) {
-      // Záložní pokus: načíst seznam kamer a vzít zadní nebo první dostupnou
       try {
         const devices = await Html5Qrcode.getCameras();
-        if (!devices || devices.length === 0) {
-          showCamError("V zařízení nebyla nalezena žádná kamera.");
-          return;
-        }
+        if (!devices || devices.length === 0) { showCamError("Nebyla nalezena žádná kamera."); return; }
         const backCam = devices.find(d => /back|rear|environment/i.test(d.label)) || devices[devices.length - 1];
         await html5QrCode.start(backCam.id, config, onScanSuccess);
         scannerRunning = true;
@@ -266,9 +265,7 @@
 
   async function stopScanner() {
     if (html5QrCode && scannerRunning) {
-      try {
-        await html5QrCode.stop();
-      } catch (_) {}
+      try { await html5QrCode.stop(); } catch (_) {}
       scannerRunning = false;
       btnStopCam.classList.add("hidden");
       btnStartCam.classList.remove("hidden");
@@ -305,7 +302,8 @@
     const details = `
       <strong>ID:</strong> ${t.id}<br>
       <strong>Cestující:</strong> ${t.jmeno}<br>
-      <strong>Spoj:</strong> ${t.cisloSpoje} (${t.odkud} → ${t.kam})<br>
+      <strong>Spoj:</strong> ${t.cisloSpoje}<br>
+      <strong>Úsek:</strong> ${t.odkud} → ${t.kam}<br>
       <strong>Čas:</strong> ${t.odjezd} – ${t.prijezd}<br>
       <strong>Tarif:</strong> ${t.tarif} (${t.pocetOsob}x) • ${t.celkemKc} Kč
     `;
@@ -325,10 +323,7 @@
   btnPunch.addEventListener("click", async () => {
     if (!currentTicketId) return;
     const now = new Date().toLocaleString("cs-CZ");
-    await update(ref(db, `jizdenky/${currentTicketId}`), {
-      odbaveno: true,
-      casOdbaveni: now
-    });
+    await update(ref(db, `jizdenky/${currentTicketId}`), { odbaveno: true, casOdbaveni: now });
     checkTicket(currentTicketId);
   });
 
@@ -336,11 +331,21 @@
     checkTicket(document.getElementById("manual-id").value);
   });
 
-  // --- PRODEJ JÍZDENKY VE VLAKU ---
+  // --- PRODEJ JÍZDENKY VE VLAKU (S ÚSEKY) ---
   const sellSpoj = document.getElementById("sell-spoj");
+  const sellFrom = document.getElementById("sell-from");
+  const sellTo = document.getElementById("sell-to");
   const sellTarif = document.getElementById("sell-tarif");
   const sellPocet = document.getElementById("sell-pocet");
   const sellTotal = document.getElementById("sell-total");
+
+  function getStops(s) {
+    if (Array.isArray(s.zastavky) && s.zastavky.length >= 2) return s.zastavky;
+    return [
+      { stanice: s.odkud, cas: s.odjezd, cena: 0 },
+      { stanice: s.kam, cas: s.prijezd, cena: Number(s.cena) || 0 }
+    ];
+  }
 
   let spojeLoaded = false;
   function loadSpojeForSell() {
@@ -352,30 +357,70 @@
       sellSpoj.innerHTML = "";
       if (!data) {
         sellSpoj.innerHTML = `<option value="">Žádné spoje v systému</option>`;
+        sellFrom.innerHTML = "";
+        sellTo.innerHTML = "";
         updateSellTotal();
         return;
       }
       Object.entries(data).forEach(([id, s]) => {
         const opt = document.createElement("option");
         opt.value = id;
-        opt.textContent = `${s.cislo}: ${s.odkud} → ${s.kam} (${s.odjezd}) – ${s.cena} Kč`;
+        opt.textContent = `${s.cislo}: ${s.odkud} → ${s.kam} (${s.odjezd})`;
         sellSpoj.appendChild(opt);
       });
-      updateSellTotal();
+      populateSellStops();
     });
+  }
+
+  function populateSellStops() {
+    const s = spojeMap[sellSpoj.value];
+    sellFrom.innerHTML = "";
+    sellTo.innerHTML = "";
+    if (!s) { updateSellTotal(); return; }
+    const stops = getStops(s);
+    for (let i = 0; i < stops.length - 1; i++) {
+      const opt = document.createElement("option");
+      opt.value = i;
+      opt.textContent = `${stops[i].stanice} (${stops[i].cas})`;
+      sellFrom.appendChild(opt);
+    }
+    populateSellTo();
+  }
+
+  function populateSellTo() {
+    const s = spojeMap[sellSpoj.value];
+    if (!s) return;
+    const stops = getStops(s);
+    const fromIdx = parseInt(sellFrom.value, 10);
+    sellTo.innerHTML = "";
+    for (let i = fromIdx + 1; i < stops.length; i++) {
+      const opt = document.createElement("option");
+      opt.value = i;
+      opt.textContent = `${stops[i].stanice} (${stops[i].cas})`;
+      sellTo.appendChild(opt);
+    }
+    sellTo.value = stops.length - 1;
+    updateSellTotal();
   }
 
   function updateSellTotal() {
     const s = spojeMap[sellSpoj.value];
     if (!s) { sellTotal.textContent = "0 Kč"; return 0; }
+    const stops = getStops(s);
+    const fromStop = stops[parseInt(sellFrom.value, 10)];
+    const toStop = stops[parseInt(sellTo.value, 10)];
+    if (!fromStop || !toStop) { sellTotal.textContent = "0 Kč"; return 0; }
+    const basePrice = Math.max(0, Number(toStop.cena) - Number(fromStop.cena));
     const koef = parseFloat(sellTarif.value);
     const pocet = Math.max(1, parseInt(sellPocet.value) || 1);
-    const celkem = Math.round(s.cena * koef * pocet);
+    const celkem = Math.round(basePrice * koef * pocet);
     sellTotal.textContent = `${celkem} Kč`;
     return celkem;
   }
 
-  sellSpoj.addEventListener("change", updateSellTotal);
+  sellSpoj.addEventListener("change", populateSellStops);
+  sellFrom.addEventListener("change", populateSellTo);
+  sellTo.addEventListener("change", updateSellTotal);
   sellTarif.addEventListener("change", updateSellTotal);
   sellPocet.addEventListener("input", updateSellTotal);
 
@@ -390,6 +435,9 @@
     const s = spojeMap[sellSpoj.value];
     if (!s) { alert("Nejdřív vyber spoj."); return; }
 
+    const stops = getStops(s);
+    const fromStop = stops[parseInt(sellFrom.value, 10)];
+    const toStop = stops[parseInt(sellTo.value, 10)];
     const jmeno = document.getElementById("sell-jmeno").value.trim() || "Cestující ve vlaku";
     const tarifLabel = sellTarif.options[sellTarif.selectedIndex].dataset.label;
     const pocet = Math.max(1, parseInt(sellPocet.value) || 1);
@@ -402,10 +450,10 @@
       id: ticketId,
       spojId: sellSpoj.value,
       cisloSpoje: s.cislo,
-      odkud: s.odkud,
-      kam: s.kam,
-      odjezd: s.odjezd,
-      prijezd: s.prijezd,
+      odkud: fromStop.stanice,
+      kam: toStop.stanice,
+      odjezd: fromStop.cas,
+      prijezd: toStop.cas,
       jmeno,
       tarif: tarifLabel,
       pocetOsob: pocet,
@@ -421,7 +469,8 @@
 
     document.getElementById("iss-id").textContent = ticketId;
     document.getElementById("iss-info").innerHTML = `
-      <strong>${s.cislo}: ${s.odkud} → ${s.kam}</strong><br>
+      <strong>${s.cislo}: ${fromStop.stanice} → ${toStop.stanice}</strong><br>
+      Odjezd ${fromStop.cas} – Příjezd ${toStop.cas}<br>
       ${jmeno} • ${tarifLabel} (${pocet}x)<br>
       <strong>${celkemKc} Kč</strong> (${platba})
     `;
