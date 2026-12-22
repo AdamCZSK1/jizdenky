@@ -13,11 +13,15 @@
     .container { max-width: 900px; margin: 24px auto; padding: 0 16px; }
     .card { background: white; padding: 20px; border-radius: 12px; box-shadow: 0 2px 10px rgba(0,0,0,0.05); margin-bottom: 20px; border: 1px solid var(--border); }
     h2 { margin-bottom: 14px; color: var(--primary); font-size: 1.15rem; }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-bottom: 16px; }
     input { width: 100%; padding: 9px 12px; border: 1px solid #cbd5e1; border-radius: 8px; margin-top: 4px; }
     label { font-size: 0.85rem; font-weight: 600; display: block; }
     .btn { background: var(--primary); color: white; border: none; padding: 10px 16px; border-radius: 8px; font-weight: 600; cursor: pointer; }
+    .btn-outline { background: transparent; color: var(--primary); border: 1px solid var(--primary); padding: 8px 14px; }
     .btn-danger { background: var(--danger); padding: 6px 12px; font-size: 0.85rem; }
+    .stop-row { display: grid; grid-template-columns: 2fr 1fr 1fr auto; gap: 8px; align-items: end; margin-bottom: 8px; }
+    @media (max-width: 600px) { .stop-row { grid-template-columns: 1fr 1fr; } }
+    .stops-box { background: #f8fafc; padding: 14px; border-radius: 10px; border: 1px solid var(--border); margin-bottom: 14px; }
     .row-item { display: flex; justify-content: space-between; align-items: center; padding: 12px; border-bottom: 1px solid var(--border); gap: 10px; flex-wrap: wrap; }
     .badge-ok { background: #dcfce7; color: #166534; padding: 2px 8px; border-radius: 6px; font-size: 0.8rem; font-weight: 700; }
     .badge-wait { background: #fef9c3; color: #854d0e; padding: 2px 8px; border-radius: 6px; font-size: 0.8rem; font-weight: 700; }
@@ -53,19 +57,23 @@
   <!-- Admin obsah -->
   <div id="admin-panel" class="hidden">
     <div class="card">
-      <h2>Přidat nový spoj</h2>
+      <h2>Přidat nový spoj se zastávkami</h2>
       <form id="spoj-form">
         <div class="grid">
           <label>Číslo / typ spoje * <input type="text" id="cislo" placeholder="R 666 / Os 7401" required></label>
           <label>Dopravce <input type="text" id="dopravce" placeholder="např. České dráhy"></label>
-          <label>Odkud * <input type="text" id="odkud" placeholder="Plzeň hl.n." required></label>
-          <label>Kam * <input type="text" id="kam" placeholder="Praha hl.n." required></label>
-          <label>Odjezd * <input type="time" id="odjezd" required></label>
-          <label>Příjezd * <input type="time" id="prijezd" required></label>
-          <label>Cena (Kč) * <input type="number" id="cena" min="0" placeholder="149" required></label>
           <label>Poznámka <input type="text" id="poznamka" placeholder="např. 1. třída, Wi-Fi"></label>
         </div>
-        <button type="submit" class="btn" style="margin-top:14px;">+ Uložit spoj</button>
+
+        <div class="stops-box">
+          <div style="font-weight:700; font-size:0.9rem; margin-bottom:10px; color:var(--primary);">
+            Zastávky po trase (cenu zadávej vždy od 1. stanice – první je 0 Kč)
+          </div>
+          <div id="stops-container"></div>
+          <button type="button" class="btn btn-outline" id="btn-add-stop" style="margin-top:6px;">+ Přidat zastávku</button>
+        </div>
+
+        <button type="submit" class="btn">+ Uložit spoj</button>
       </form>
     </div>
 
@@ -89,6 +97,7 @@
   const loginBox = document.getElementById("login-box");
   const adminPanel = document.getElementById("admin-panel");
   const btnLogout = document.getElementById("btn-logout");
+  const stopsContainer = document.getElementById("stops-container");
 
   onAuthStateChanged(auth, (user) => {
     if (user) {
@@ -123,20 +132,59 @@
 
   btnLogout.addEventListener("click", () => signOut(auth));
 
+  // Správa řádků zastávek ve formuláři
+  function addStopRow(stanice = "", cas = "", cena = "") {
+    const row = document.createElement("div");
+    row.className = "stop-row";
+    row.innerHTML = `
+      <label>Stanice * <input type="text" class="st-name" placeholder="např. Plzeň hl.n." value="${stanice}" required></label>
+      <label>Čas * <input type="time" class="st-time" value="${cas}" required></label>
+      <label>Cena od startu (Kč) * <input type="number" class="st-price" min="0" value="${cena}" placeholder="0" required></label>
+      <button type="button" class="btn btn-danger st-del" title="Odebrat">✕</button>
+    `;
+    row.querySelector(".st-del").addEventListener("click", () => {
+      if (stopsContainer.children.length > 2) row.remove();
+      else alert("Spoj musí mít alespoň 2 stanice.");
+    });
+    stopsContainer.appendChild(row);
+  }
+
+  function resetStops() {
+    stopsContainer.innerHTML = "";
+    addStopRow("", "", "0");
+    addStopRow("", "", "");
+  }
+  resetStops();
+
+  document.getElementById("btn-add-stop").addEventListener("click", () => addStopRow());
+
   document.getElementById("spoj-form").addEventListener("submit", async (e) => {
     e.preventDefault();
+    const rows = [...stopsContainer.querySelectorAll(".stop-row")];
+    const zastavky = rows.map(r => ({
+      stanice: r.querySelector(".st-name").value.trim(),
+      cas: r.querySelector(".st-time").value,
+      cena: Number(r.querySelector(".st-price").value)
+    }));
+
+    const prvni = zastavky[0];
+    const posledni = zastavky[zastavky.length - 1];
+
     const novySpoj = {
       cislo: document.getElementById("cislo").value.trim(),
       dopravce: document.getElementById("dopravce").value.trim(),
-      odkud: document.getElementById("odkud").value.trim(),
-      kam: document.getElementById("kam").value.trim(),
-      odjezd: document.getElementById("odjezd").value,
-      prijezd: document.getElementById("prijezd").value,
-      cena: Number(document.getElementById("cena").value),
-      poznamka: document.getElementById("poznamka").value.trim()
+      poznamka: document.getElementById("poznamka").value.trim(),
+      odkud: prvni.stanice,
+      kam: posledni.stanice,
+      odjezd: prvni.cas,
+      prijezd: posledni.cas,
+      cena: Math.max(0, posledni.cena - prvni.cena),
+      zastavky
     };
+
     await push(ref(db, "spoje"), novySpoj);
     e.target.reset();
+    resetStops();
   });
 
   let loaded = false;
@@ -150,10 +198,16 @@
       if (!data) { el.innerHTML = "<p style='color:#64748b'>Žádné spoje.</p>"; return; }
       el.innerHTML = "";
       Object.entries(data).forEach(([id, s]) => {
+        const trasaText = s.zastavky
+          ? s.zastavky.map(z => `${z.stanice} (${z.cas})`).join(" → ")
+          : `${s.odkud} (${s.odjezd}) → ${s.kam} (${s.prijezd})`;
         const div = document.createElement("div");
         div.className = "row-item";
         div.innerHTML = `
-          <div><strong>${s.cislo}</strong>: ${s.odkud} → ${s.kam} (${s.odjezd}–${s.prijezd}) • <strong>${s.cena} Kč</strong></div>
+          <div>
+            <strong>${s.cislo}</strong> • celkem <strong>${s.cena} Kč</strong><br>
+            <span style="font-size:0.85rem; color:#64748b;">${trasaText}</span>
+          </div>
           <button class="btn btn-danger">Smazat</button>
         `;
         div.querySelector("button").addEventListener("click", () => remove(ref(db, `spoje/${id}`)));
