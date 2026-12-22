@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Prodej jízdenek</title>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
   <style>
     :root {
       --primary: #0f4c81;
@@ -53,6 +54,8 @@
     .btn-success { background: var(--accent); width: 100%; padding: 14px; font-size: 1.05rem; margin-top: 12px; }
     .btn-success:hover { background: #059669; }
     .btn-outline { background: transparent; color: var(--primary); border: 1px solid var(--primary); }
+    .btn-pdf { background: #dc2626; }
+    .btn-pdf:hover { background: #b91c1c; }
     .form-group { margin-bottom: 14px; }
     label { display: block; font-size: 0.88rem; font-weight: 600; margin-bottom: 5px; }
     input, select {
@@ -79,6 +82,7 @@
     .ticket-row span:last-child { font-weight: 600; text-align: right; }
     .qr-wrap { display: flex; justify-content: center; padding: 20px 0 10px; }
     .ticket-footer { background: #f8fafc; padding: 14px; text-align: center; font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--border); }
+    .ticket-actions { display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; margin-top: 20px; }
     .empty-state { text-align: center; color: var(--muted); padding: 30px; }
   </style>
 </head>
@@ -145,12 +149,13 @@
 
   <!-- KROK 3: Vydaná jízdenka -->
   <div id="step-ticket" class="hidden">
-    <div class="ticket-box">
+    <div class="ticket-box" id="ticket-to-print">
       <div class="ticket-header">
         <div style="font-size:0.85rem; opacity:0.85; text-transform:uppercase;">Elektronická jízdenka</div>
         <div class="ticket-id" id="t-id"></div>
       </div>
       <div class="ticket-body">
+        <div class="ticket-row"><span>Číslo jízdenky</span><span id="t-cislo" style="font-family:monospace;"></span></div>
         <div class="ticket-row"><span>Spoj</span><span id="t-spoj"></span></div>
         <div class="ticket-row"><span>Trasa</span><span id="t-trasa"></span></div>
         <div class="ticket-row"><span>Odjezd – Příjezd</span><span id="t-cas"></span></div>
@@ -165,7 +170,8 @@
         Vydáno: <span id="t-vydano"></span>
       </div>
     </div>
-    <div style="text-align:center; margin-top:20px;">
+    <div class="ticket-actions">
+      <button class="btn btn-pdf" id="btn-pdf">📄 Stáhnout jako PDF</button>
       <button class="btn" id="btn-new">Koupit další jízdenku</button>
     </div>
   </div>
@@ -182,6 +188,7 @@
 
   let selectedSpoj = null;
   let selectedPay = "Platební karta";
+  let currentTicketId = "";
 
   onValue(ref(db, "spoje"), (snapshot) => {
     const data = snapshot.val();
@@ -298,7 +305,9 @@
   });
 
   function showTicket(t) {
+    currentTicketId = t.id;
     document.getElementById("t-id").textContent = t.id;
+    document.getElementById("t-cislo").textContent = t.id;
     document.getElementById("t-spoj").textContent = t.cisloSpoje;
     document.getElementById("t-trasa").textContent = `${t.odkud} → ${t.kam}`;
     document.getElementById("t-cas").textContent = `${t.odjezd} – ${t.prijezd}`;
@@ -315,6 +324,18 @@
     stepCheckout.classList.add("hidden");
     stepTicket.classList.remove("hidden");
   }
+
+  document.getElementById("btn-pdf").addEventListener("click", () => {
+    const element = document.getElementById("ticket-to-print");
+    const opt = {
+      margin: 10,
+      filename: `jizdenka-${currentTicketId}.pdf`,
+      image: { type: "jpeg", quality: 0.98 },
+      html2canvas: { scale: 2, useCORS: true },
+      jsPDF: { unit: "mm", format: "a5", orientation: "portrait" }
+    };
+    html2pdf().set(opt).from(element).save();
+  });
 
   document.getElementById("btn-new").addEventListener("click", () => {
     stepTicket.classList.add("hidden");
