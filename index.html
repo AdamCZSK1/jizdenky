@@ -254,7 +254,6 @@
       ${spoj.dopravce ? `<span style="color:#64748b;"> (${spoj.dopravce})</span>` : ""}
     `;
 
-    // Naplnění nástupních stanic (všechny kromě poslední)
     segFrom.innerHTML = "";
     for (let i = 0; i < currentStops.length - 1; i++) {
       const opt = document.createElement("option");
@@ -402,8 +401,9 @@
       margin: 10,
       filename: `jizdenka-${currentTicketId}.pdf`,
       image: { type: "jpeg", quality: 0.98 },
-      html2canvas: { scale: 2, useCORS: true },
-      jsPDF: { unit: "mm", format: "a5", orientation: "portrait" }
+      html2canvas: { scale: 2, useCORS: true, scrollY: 0 },
+      jsPDF: { unit: "mm", format: "a4", orientation: "portrait" },
+      pagebreak: { mode: "avoid-all" }
     };
     html2pdf().set(opt).from(element).save();
   });
