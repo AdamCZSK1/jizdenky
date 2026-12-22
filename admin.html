@@ -41,10 +41,10 @@
   <div id="login-box" class="card" style="max-width:400px; margin: 40px auto;">
     <h2>Přihlášení do adminu</h2>
     <div style="margin-bottom:12px;">
-      <label>E-mail <input type="email" id="email" placeholder="admin@hra.cz"></label>
+      <label>Uživatelské jméno <input type="text" id="username" placeholder="admin" autocomplete="username"></label>
     </div>
     <div style="margin-bottom:16px;">
-      <label>Heslo <input type="password" id="password"></label>
+      <label>Heslo <input type="password" id="password" autocomplete="current-password"></label>
     </div>
     <button class="btn" id="btn-login" style="width:100%;">Přihlásit se</button>
     <p id="login-error" style="color:var(--danger); font-size:0.85rem; margin-top:10px;"></p>
@@ -103,16 +103,22 @@
     }
   });
 
-  document.getElementById("btn-login").addEventListener("click", async () => {
-    const email = document.getElementById("email").value;
+  async function doLogin() {
+    const user = document.getElementById("username").value.trim().toLowerCase();
     const pass = document.getElementById("password").value;
     const err = document.getElementById("login-error");
     err.textContent = "";
+    if (!user || !pass) { err.textContent = "Vyplň jméno i heslo."; return; }
     try {
-      await signInWithEmailAndPassword(auth, email, pass);
+      await signInWithEmailAndPassword(auth, `${user}@hra.local`, pass);
     } catch (e) {
-      err.textContent = "Špatný e-mail nebo heslo.";
+      err.textContent = "Špatné jméno nebo heslo.";
     }
+  }
+
+  document.getElementById("btn-login").addEventListener("click", doLogin);
+  document.getElementById("password").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") doLogin();
   });
 
   btnLogout.addEventListener("click", () => signOut(auth));
